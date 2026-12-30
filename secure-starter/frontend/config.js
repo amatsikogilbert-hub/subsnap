@@ -1,9 +1,9 @@
 // Public Supabase project settings only. Never put a service_role key in this file.
-// Replace both placeholders before hosting this static frontend.
+// These settings are public; server-side policies must enforce access.
 window.SUBSNAP_CONFIG = Object.freeze({
-  supabaseUrl: 'https://YOUR-PROJECT-REF.supabase.co',
-  supabaseAnonKey: 'YOUR_PUBLIC_ANON_KEY',
-  // Intentionally locked: backend currently lacks the terminal-order recovery response the frontend needs.
-  // Do not enable until create-checkout returns an authoritative, user-scoped failed/finalized status.
+  supabaseUrl: 'https://ycsfrzzhszaununuimbf.supabase.co',
+  supabaseAnonKey: 'sb_publishable_M4q8yx3uOThi6Cno5fWDAQ_qm7TsU1_',
+  // Intentionally locked: local recovery code is not deployed or integration-tested.
+  // Keep false until the backend migration/functions and payment setup are reviewed and verified.
   checkoutEnabled: false
 });
