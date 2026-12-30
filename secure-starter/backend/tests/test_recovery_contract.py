@@ -8,9 +8,12 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SQL = (ROOT / "supabase/migrations/202612300001_subsnap_secure_starter.sql").read_text()
+SQL = "\n".join(path.read_text() for path in sorted((ROOT / "supabase/migrations").glob("*.sql")))
 CHECKOUT = (ROOT / "supabase/functions/create-checkout/index.ts").read_text()
 IPN = (ROOT / "supabase/functions/pesapal-ipn/index.ts").read_text()
+RECOVERY = (ROOT / "supabase/functions/recover-checkout/index.ts").read_text()
+FRONTEND = (ROOT.parent / "frontend/app.js").read_text()
+CONFIG = (ROOT.parent / "frontend/config.js").read_text()
 
 
 class CheckoutRecoveryTests(unittest.TestCase):
@@ -59,6 +62,33 @@ class CheckoutRecoveryTests(unittest.TestCase):
         self.assertGreater(status_change_at, lock_at)
         self.assertGreater(recalc_at, status_change_at)
         self.assertIn("for update;", ledger[lock_at:status_change_at])
+
+    def test_recovery_rpc_is_user_and_key_scoped_and_server_only(self):
+        recovery_sql = SQL.split("create or replace function public.recover_checkout(", 1)[1].split("$$;", 1)[0]
+        self.assertIn("where user_id = p_user_id and idempotency_key = p_idempotency_key", recovery_sql)
+        self.assertIn("return jsonb_build_object('found', false)", recovery_sql)
+        self.assertIn("'verified_terminal_failure', v_order.status = 'failed'", recovery_sql)
+        self.assertIn("revoke all on function public.recover_checkout(uuid, uuid) from public, anon, authenticated", SQL)
+        self.assertIn("grant execute on function public.recover_checkout(uuid, uuid) to service_role", SQL)
+
+    def test_recovery_edge_authenticates_and_never_trusts_client_user_id(self):
+        self.assertIn("const user = await requireUser(req)", RECOVERY)
+        self.assertIn("p_user_id: user.id", RECOVERY)
+        self.assertNotIn("p_user_id: (requestBody", RECOVERY)
+        self.assertIn("row.verified_terminal_failure === true", RECOVERY)
+        self.assertIn("row.status === \"failed\" && !failedAndVerified", RECOVERY)
+        self.assertIn("new Set([\"initiating\", \"pending\", \"review\", \"completed\", \"failed\", \"reversed\"])", RECOVERY)
+
+    def test_frontend_reuses_key_and_resolves_failed_pending_and_ambiguous_states(self):
+        self.assertIn("postCheckoutEndpoint('recover-checkout'", FRONTEND)
+        self.assertIn("status==='not_found' || status==='initiating'", FRONTEND)
+        self.assertIn("status==='failed' && result.terminal===true && result.verified===true", FRONTEND)
+        self.assertIn("status==='pending'", FRONTEND)
+        self.assertIn("status==='review' || status==='reversed'", FRONTEND)
+        self.assertIn("do not start another payment or clear it", FRONTEND)
+
+    def test_checkout_remains_disabled(self):
+        self.assertIn("checkoutEnabled: false", CONFIG)
 
     def test_unapproved_period_is_documented(self):
         readme = (ROOT / "README.md").read_text()
