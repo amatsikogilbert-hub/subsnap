@@ -45,10 +45,11 @@ This is a **new, separate backend starter**. It does not modify `output/subsnap`
    ```
 
    Supabase Edge Functions also need `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`. The hosted runtime normally injects project values; if a value is not present in your runtime, configure it as a server secret. **Never expose the service-role key or Pesapal secret in the frontend.**
-5. Deploy checkout with JWT verification enabled:
+5. Deploy checkout and its authenticated, user-scoped recovery endpoint with JWT verification enabled:
 
    ```sh
    supabase functions deploy create-checkout
+   supabase functions deploy recover-checkout
    ```
 
 6. Before offering checkout, confirm whether “monthly” means 30 days or a calendar month; the migration currently uses 30 days only as a **provisional, unapproved assumption**. Then test the full flow in the Pesapal sandbox before switching to live. Confirm the status response really reports `amount: 20000`, `currency: "UGX"`, `status_code: 1` for the Uganda merchant. Use a live-only Pesapal credential and live IPN registration before production. Do not enable live checkout until both the billing term and the merchant account's UGX settlement/currency are confirmed.
@@ -86,7 +87,7 @@ Copy the returned `ipn_id` into `PESAPAL_NOTIFICATION_ID`. Repeat registration a
   ```
 
   The database rejects access to another user's row and rejects all state reads/writes after both entitlements expire. Upsert the complete JSON state document, not fragments in separate rows.
-- For payment, POST `{ "idempotency_key": "<a new UUID>" }` to `/functions/v1/create-checkout` with the user's Supabase bearer token. Persist that UUID on the client until the checkout attempt reaches a known terminal result. On timeout, network error, or ambiguous 502, retry with the **same** UUID; do not generate a fresh key or start a second checkout. The server submits the same stored Pesapal merchant reference. Use a new UUID only after the prior order is verified failed. A different key while an order is unresolved returns conflict. Redirect to the returned Pesapal `redirect_url`. The response says `amount`, `currency`, and `access_period_days`; these are informational, not client-controlled. `access_period_days: 30` is the starter's provisional, unapproved interpretation of monthly access—confirm the term before enabling sales.
+- For payment, persist a user-scoped UUID on the client, then POST `{ "idempotency_key": "<saved UUID>" }` with the user's Supabase bearer token to `/functions/v1/recover-checkout` before creating an order. Recovery returns only the authenticated user's exact key status: `not_found`/`initiating` may continue using that same key, `pending` reuses the stored redirect, and only an explicitly verified terminal `failed` result lets the UI clear the key for a later user-initiated checkout. `review`, `completed` without active entitlement, malformed status, and network errors fail closed and retain the key. Then POST the same key to `/functions/v1/create-checkout`; after a conflict, recover again rather than rotate the key. The server submits the same stored Pesapal merchant reference. A different key while an order is unresolved returns conflict. The checkout response's `amount`, `currency`, and `access_period_days` are informational, not client-controlled. `access_period_days: 30` is the starter's provisional, unapproved interpretation of monthly access—confirm the term before enabling sales.
 - A browser redirect/callback is **not proof of payment**. After returning, poll `get_access_status()` and show pending until the IPN verification updates the database. Never unlock from callback parameters or frontend state.
 
 ## Local regression checks
