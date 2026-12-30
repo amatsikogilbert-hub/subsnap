@@ -1,0 +1,7 @@
+project_id = "subsnap-secure-backend"
+
+[functions.create-checkout]
+verify_jwt = true
+
+[functions.pesapal-ipn]
+verify_jwt = false
